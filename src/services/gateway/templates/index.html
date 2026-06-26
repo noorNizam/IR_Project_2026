@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IR Search Engine</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --green: #3fb950;
+    --orange: #d29922;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 20px; }
+  h1 { font-size: 1.8rem; font-weight: 600; margin-bottom: 4px; }
+  h1 span { color: var(--accent); }
+  .subtitle { color: var(--text-dim); margin-bottom: 24px; font-size: 0.9rem; }
+  .search-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
+  }
+  .search-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .search-row input[type="text"] {
+    flex: 1; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 10px 14px; color: var(--text);
+    font-size: 1rem; outline: none;
+  }
+  .search-row input[type="text"]:focus { border-color: var(--accent); }
+  .search-row button {
+    background: var(--accent); color: #000; border: none;
+    border-radius: 6px; padding: 10px 24px; font-size: 0.9rem;
+    font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .search-row button:hover { background: var(--accent-hover); }
+  .search-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .options-row {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  }
+  .options-row label { color: var(--text-dim); font-size: 0.85rem; }
+  .options-row select, .options-row input[type="number"] {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 4px 8px; color: var(--text); font-size: 0.85rem;
+  }
+  .bm25-params { display: none; gap: 8px; align-items: center; }
+  .bm25-params.visible { display: flex; }
+  .bm25-params input { width: 60px; }
+  .checkbox-label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .stats-bar {
+    display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap;
+  }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 16px; flex: 1; min-width: 120px;
+  }
+  .stat-card .value { font-size: 1.3rem; font-weight: 600; }
+  .stat-card .label { font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; }
+  .results { margin-top: 8px; }
+  .result-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px; margin-bottom: 8px;
+  }
+  .result-card .rank { color: var(--text-dim); font-size: 0.8rem; margin-bottom: 2px; }
+  .result-card .doc-id {
+    color: var(--accent); font-family: monospace; font-size: 0.85rem;
+    word-break: break-all;
+  }
+  .result-card .score {
+    display: inline-block; background: rgba(88,166,255,0.1);
+    color: var(--accent); padding: 2px 8px; border-radius: 4px;
+    font-size: 0.8rem; font-weight: 600;
+  }
+  .result-card .toggle-preview {
+    color: var(--text-dim); cursor: pointer; font-size: 0.8rem;
+    margin-left: 8px; text-decoration: underline;
+  }
+  .result-card .preview {
+    display: none; margin-top: 8px; padding: 8px 10px;
+    background: var(--bg); border-radius: 4px; font-size: 0.85rem;
+    color: var(--text-dim); max-height: 120px; overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .result-card .preview.visible { display: block; }
+  .error {
+    background: rgba(248,81,73,0.1); border: 1px solid #f85149;
+    border-radius: var(--radius); padding: 12px 16px; color: #f85149;
+    margin-bottom: 8px;
+  }
+  .loading { text-align: center; padding: 32px; color: var(--text-dim); }
+  .loading::after { content: '...'; animation: dots 1.5s infinite; }
+  @keyframes dots { 0%,20% { content: '.'; } 40% { content: '..'; } 60%,100% { content: '...'; } }
+  .tabs { display: flex; gap: 0; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .tab {
+    padding: 8px 20px; cursor: pointer; color: var(--text-dim);
+    border-bottom: 2px solid transparent; font-size: 0.9rem;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab:hover { color: var(--text); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  #boolean-query { width: 100%; margin-bottom: 8px; }
+  #boolean-results { margin-top: 8px; }
+  .boolean-doc {
+    font-family: monospace; color: var(--green); font-size: 0.85rem;
+    padding: 4px 0;
+  }
+  #stats-section { margin-bottom: 16px; }
+  .spinner {
+    display: inline-block; width: 16px; height: 16px;
+    border: 2px solid var(--border); border-top: 2px solid var(--accent);
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+    vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .footer { text-align: center; color: var(--text-dim); font-size: 0.8rem; margin-top: 32px; padding: 16px; }
+</style>
+</head>
+<body>
+<div class="container" id="app">
+  <h1><span>IR</span> Search Engine</h1>
+  <p class="subtitle">argsme Touche 2022 &middot; 365K argument documents</p>
+
+  <div id="stats-section">
+    <button onclick="loadStats()" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px 14px;color:var(--text);cursor:pointer;font-size:0.85rem;">&#9654; Show Stats</button>
+    <div class="stats-bar" id="stats-bar" style="display:none;"></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('search')" id="tab-search">Search</div>
+    <div class="tab" onclick="switchTab('boolean')" id="tab-boolean">Boolean</div>
+    <div class="tab" onclick="switchTab('clusters')" id="tab-clusters">Clusters</div>
+  </div>
+
+  <div class="tab-content active" id="content-search">
+    <div class="search-box">
+      <div class="search-row">
+        <input type="text" id="query-input" placeholder="Search arguments... (e.g., climate change, gun control, school tenure)" onkeydown="if(event.key==='Enter') search()">
+        <button onclick="search()" id="search-btn">Search</button>
+      </div>
+      <div class="options-row">
+        <label>Dataset:</label>
+        <select id="dataset">
+          <option value="argsme">ArgsMe (Touche 2022)</option>
+        </select>
+        <label>Scorer:</label>
+        <select id="scorer" onchange="toggleScorer()">
+          <option value="bm25">BM25</option>
+          <option value="tfidf">TF-IDF</option>
+          <option value="embedding">Embedding (W2V)</option>
+          <option value="serial_hybrid">Serial Hybrid</option>
+          <option value="parallel_hybrid">Parallel Hybrid</option>
+        </select>
+        <label>Mode:</label>
+        <select id="search-mode" onchange="toggleMode()">
+          <option value="basic">Basic</option>
+          <option value="extra">Basic + Extra</option>
+        </select>
+        <label>Top-K:</label>
+        <input type="number" id="top-k" value="20" min="1" max="1000">
+      </div>
+      <div class="options-row" style="margin-top:8px;">
+        <div class="bm25-params" id="bm25-params">
+          <label>k1:</label>
+          <input type="number" id="k1" value="1.5" step="0.1" min="0">
+          <label>b:</label>
+          <input type="number" id="b" value="0.75" step="0.05" min="0" max="1">
+        </div>
+        <div class="hybrid-params" id="hybrid-params" style="display:none;">
+          <label>Fusion:</label>
+          <select id="fusion-method">
+            <option value="rrf">RRF</option>
+            <option value="combsum">CombSUM</option>
+            <option value="combmnz">CombMNZ</option>
+          </select>
+          <label>Top-N:</label>
+          <input type="number" id="top-n" value="200" min="10" max="10000">
+          <label class="checkbox-label" id="bert-option" style="display:none;">
+            <input type="checkbox" id="include-bert"> +BERT
+          </label>
+        </div>
+        <label class="checkbox-label">
+          <input type="checkbox" id="refine"> Refine
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="autocomplete" onchange="toggleAutocomplete()"> Autocomplete
+        </label>
+      </div>
+      <div id="suggestions" style="margin-top:4px;display:none;"></div>
+    </div>
+    <div id="results"></div>
+  </div>
+
+  <div class="tab-content" id="content-boolean">
+    <div class="search-box">
+      <div class="search-row">
+        <input type="text" id="boolean-query" placeholder="Boolean query (e.g., climate AND change, gun OR control)">
+        <button onclick="booleanSearch()" id="boolean-btn">Search</button>
+      </div>
+    </div>
+    <div id="boolean-results"></div>
+  </div>
+
+  <div class="tab-content" id="content-clusters">
+    <div class="search-box">
+      <div class="options-row">
+        <label>Representation:</label>
+        <select id="cluster-rep">
+          <option value="tfidf">TF-IDF</option>
+          <option value="embedding">Embedding (W2V)</option>
+        </select>
+        <label>Clusters:</label>
+        <input type="number" id="cluster-n" value="10" min="2" max="100">
+        <button onclick="buildClusters()" id="cluster-btn">Build Clusters</button>
+        <button onclick="runTopics()" id="topics-btn"
+          style="background:var(--surface);border:1px solid var(--border);color:var(--text);">Topics (LDA)</button>
+      </div>
+      <p class="subtitle" style="margin:8px 0 0;">
+        Groups the corpus into topical clusters (K-Means) and shows each cluster's
+        top terms and sample documents.
+      </p>
+    </div>
+    <div id="cluster-results"></div>
+  </div>
+
+  <div class="footer">IR Project &middot; Service-Oriented Architecture</div>
+</div>
+
+<script>
+const GATEWAY = 'http://127.0.0.1:8000';
+
+async function api(method, path, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const resp = await fetch(GATEWAY + path, opts);
+  if (!resp.ok) {
+    const err = await resp.text();
+    throw new Error(`HTTP ${resp.status}: ${err}`);
+  }
+  return resp.json();
+}
+
+function toggleScorer() {
+  const scorer = document.getElementById('scorer').value;
+  const bm25El = document.getElementById('bm25-params');
+  const hybridEl = document.getElementById('hybrid-params');
+  const isHybrid = (scorer === 'serial_hybrid' || scorer === 'parallel_hybrid');
+  // BM25 k1/b apply to plain BM25 and to the BM25 stage of both hybrids.
+  bm25El.classList.toggle('visible', scorer === 'bm25' || isHybrid);
+  hybridEl.style.display = isHybrid ? 'flex' : 'none';
+  // The second-embedding (BERT) fusion option only applies to parallel hybrid.
+  const bertEl = document.getElementById('bert-option');
+  if (bertEl) bertEl.style.display = (scorer === 'parallel_hybrid') ? 'inline-flex' : 'none';
+}
+
+function toggleMode() {
+  const mode = document.getElementById('search-mode').value;
+  const refineEl = document.getElementById('refine');
+  const autocompleteEl = document.getElementById('autocomplete');
+  if (mode === 'extra') {
+    refineEl.checked = true;
+    autocompleteEl.checked = true;
+  } else {
+    refineEl.checked = false;
+    autocompleteEl.checked = false;
+    hideSuggestions();
+  }
+}
+
+function toggleAutocomplete() {
+  if (!document.getElementById('autocomplete').checked) {
+    hideSuggestions();
+  }
+}
+
+let suggestTimer = null;
+let lastPrefix = '';
+
+function setupAutocomplete() {
+  const input = document.getElementById('query-input');
+  input.addEventListener('input', function() {
+    if (!document.getElementById('autocomplete').checked) return;
+    const val = this.value.trim();
+    if (!val || val.length < 2) { hideSuggestions(); return; }
+    const words = val.split(/\s+/);
+    const prefix = words[words.length - 1];
+    if (prefix === lastPrefix) return;
+    lastPrefix = prefix;
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(() => fetchSuggestions(prefix), 200);
+  });
+}
+
+async function fetchSuggestions(prefix) {
+  try {
+    const data = await api('GET', '/suggest?prefix=' + encodeURIComponent(prefix) + '&top_k=5');
+    showSuggestions(data.suggestions || data);
+  } catch (e) {
+    // Silently ignore
+  }
+}
+
+function showSuggestions(suggestions) {
+  const el = document.getElementById('suggestions');
+  if (!suggestions || suggestions.length === 0) { hideSuggestions(); return; }
+  el.style.display = 'block';
+  el.innerHTML = suggestions.map(s =>
+    `<span style="display:inline-block;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:2px 8px;margin:2px;cursor:pointer;font-size:0.85rem;color:var(--accent);" onclick="applySuggestion('${s}')">${s}</span>`
+  ).join('');
+}
+
+function hideSuggestions() {
+  document.getElementById('suggestions').style.display = 'none';
+  lastPrefix = '';
+}
+
+function applySuggestion(term) {
+  const input = document.getElementById('query-input');
+  const words = input.value.trim().split(/\s+/);
+  words[words.length - 1] = term;
+  input.value = words.join(' ') + ' ';
+  hideSuggestions();
+  input.focus();
+}
+
+setupAutocomplete();
+
+async function loadStats() {
+  const bar = document.getElementById('stats-bar');
+  bar.style.display = 'flex';
+  bar.innerHTML = '<div class="loading">Loading</div>';
+  try {
+    const data = await api('GET', '/stats');
+    bar.innerHTML = `
+      <div class="stat-card"><div class="value">${data.doc_count.toLocaleString()}</div><div class="label">Documents</div></div>
+      <div class="stat-card"><div class="value">${data.term_count.toLocaleString()}</div><div class="label">Terms</div></div>
+      <div class="stat-card"><div class="value">${data.avgdl.toFixed(1)}</div><div class="label">Avg Doc Length</div></div>
+    `;
+  } catch (e) {
+    bar.innerHTML = `<div class="error">Failed to load stats: ${e.message}</div>`;
+  }
+}
+
+async function search() {
+  const query = document.getElementById('query-input').value.trim();
+  if (!query) return;
+
+  const resultsEl = document.getElementById('results');
+  resultsEl.innerHTML = '<div class="loading"><span class="spinner"></span>Searching</div>';
+
+  const scorer = document.getElementById('scorer').value;
+  const topK = parseInt(document.getElementById('top-k').value) || 20;
+  const refine = document.getElementById('refine').checked;
+  const mode = document.getElementById('search-mode').value;
+  const scorerKwargs = {};
+  if (scorer === 'bm25' || scorer === 'serial_hybrid' || scorer === 'parallel_hybrid') {
+    scorerKwargs.k1 = parseFloat(document.getElementById('k1').value) || 1.5;
+    scorerKwargs.b = parseFloat(document.getElementById('b').value) || 0.75;
+  }
+  const hybridConfig = {};
+  if (scorer === 'serial_hybrid' || scorer === 'parallel_hybrid') {
+    hybridConfig.fusion = document.getElementById('fusion-method').value;
+    hybridConfig.top_n = parseInt(document.getElementById('top-n').value) || 200;
+    if (scorer === 'serial_hybrid') {
+      hybridConfig.first_stage = 'bm25';
+      hybridConfig.second_stage = 'embedding';
+    } else {
+      hybridConfig.models = ['bm25', 'tfidf', 'embedding'];
+      if (document.getElementById('include-bert').checked) {
+        hybridConfig.models.push('embedding_bert');
+      }
+    }
+  }
+
+  document.getElementById('search-btn').disabled = true;
+  try {
+    const body = { query, top_k: topK, scorer, scorer_kwargs: scorerKwargs, refine };
+    if (Object.keys(hybridConfig).length > 0) body.hybrid_config = hybridConfig;
+    const data = await api('POST', '/search', body);
+    renderResults(data);
+  } catch (e) {
+    resultsEl.innerHTML = `<div class="error">Search failed: ${e.message}</div>`;
+  } finally {
+    document.getElementById('search-btn').disabled = false;
+  }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+function truncate(text, maxLen) {
+  if (!text || text.length <= maxLen) return text || '';
+  return text.substring(0, maxLen) + '...';
+}
+
+function renderResults(data) {
+  const el = document.getElementById('results');
+  if (!data.results || data.results.length === 0) {
+    el.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-dim);">No results found.</div>';
+    return;
+  }
+  let html = `<div style="margin-bottom:8px;font-size:0.85rem;color:var(--text-dim);">${data.total_hits} results for "${escapeHtml(data.query)}"</div>`;
+  data.results.forEach((r, i) => {
+    const safeText = escapeHtml(r.text || '');
+    const preview = truncate(safeText, 200);
+    const hasText = r.text && r.text.length > 0;
+    html += `
+      <div class="result-card">
+        <div class="rank">#${i + 1}</div>
+        <div class="doc-id">${escapeHtml(r.doc_id)}</div>
+        <div style="margin-top:4px;">
+          <span class="score">${r.score.toFixed(4)}</span>
+        </div>
+        ${hasText ? `<div class="preview" id="preview-${i}">${preview}</div>
+        <div style="margin-top:4px;"><span class="toggle-preview" onclick="togglePreview(${i})" id="toggle-${i}">Show preview</span></div>` : ''}
+      </div>`;
+  });
+  el.innerHTML = html;
+}
+
+function togglePreview(idx) {
+  const preview = document.getElementById('preview-' + idx);
+  const toggle = document.getElementById('toggle-' + idx);
+  if (!preview || !toggle) return;
+  preview.classList.toggle('visible');
+  toggle.textContent = preview.classList.contains('visible') ? 'Hide preview' : 'Show preview';
+}
+
+async function booleanSearch() {
+  const query = document.getElementById('boolean-query').value.trim();
+  if (!query) return;
+
+  const el = document.getElementById('boolean-results');
+  el.innerHTML = '<div class="loading"><span class="spinner"></span>Searching</div>';
+  document.getElementById('boolean-btn').disabled = true;
+  try {
+    const data = await api('POST', '/boolean-search', { query });
+    if (data.results && data.results.length > 0) {
+      el.innerHTML = `<div style="margin-bottom:8px;font-size:0.85rem;color:var(--text-dim);">${data.total_hits} matching documents</div>
+        ${data.results.map(d => `<div class="boolean-doc">${d}</div>`).join('')}`;
+    } else {
+      el.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-dim);">No matching documents.</div>';
+    }
+  } catch (e) {
+    el.innerHTML = `<div class="error">Boolean search failed: ${e.message}</div>`;
+  } finally {
+    document.getElementById('boolean-btn').disabled = false;
+  }
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.getElementById('content-' + name).classList.add('active');
+}
+
+async function buildClusters() {
+  const el = document.getElementById('cluster-results');
+  el.innerHTML = '<div class="loading"><span class="spinner"></span>Clustering</div>';
+  const btn = document.getElementById('cluster-btn');
+  btn.disabled = true;
+  try {
+    const body = {
+      representation: document.getElementById('cluster-rep').value,
+      n_clusters: parseInt(document.getElementById('cluster-n').value) || 10,
+      rebuild: true,
+      top_terms: 8
+    };
+    const data = await api('POST', '/cluster', body);
+    let html = `<div style="margin-bottom:8px;font-size:0.85rem;color:var(--text-dim);">
+      ${data.n_clusters} clusters over ${data.n_docs.toLocaleString()} docs
+      &middot; ${data.representation} &middot; inertia ${Number(data.inertia).toFixed(1)}</div>`;
+    data.clusters.forEach(c => {
+      html += `
+        <div class="result-card">
+          <div class="rank">Cluster #${c.cluster_id} &middot; ${c.size.toLocaleString()} docs</div>
+          <div style="margin-top:4px;color:var(--text);">${c.top_terms.map(escapeHtml).join(', ')}</div>
+          <div style="margin-top:6px;"><span class="toggle-preview" onclick="clusterDetail(${c.cluster_id})">View documents</span></div>
+          <div class="preview" id="cluster-docs-${c.cluster_id}"></div>
+        </div>`;
+    });
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="error">Clustering failed: ${e.message}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function clusterDetail(id) {
+  const box = document.getElementById('cluster-docs-' + id);
+  if (!box) return;
+  box.classList.add('visible');
+  box.textContent = 'Loading...';
+  try {
+    const data = await api('GET', `/cluster/${id}?top_k=10`);
+    box.innerHTML = data.documents.map(d =>
+      `<div class="boolean-doc">${escapeHtml(d.doc_id)}${d.text ? ' — ' + escapeHtml(truncate(d.text, 120)) : ''}</div>`
+    ).join('') || 'No documents.';
+  } catch (e) {
+    box.innerHTML = `<span style="color:#f85149;">${e.message}</span>`;
+  }
+}
+
+async function runTopics() {
+  const el = document.getElementById('cluster-results');
+  el.innerHTML = '<div class="loading"><span class="spinner"></span>Modeling topics</div>';
+  const btn = document.getElementById('topics-btn');
+  btn.disabled = true;
+  try {
+    const body = {
+      n_topics: parseInt(document.getElementById('cluster-n').value) || 10,
+      method: 'lda',
+      top_terms: 8
+    };
+    const data = await api('POST', '/topics', body);
+    let html = `<div style="margin-bottom:8px;font-size:0.85rem;color:var(--text-dim);">
+      ${data.n_topics} topics &middot; method: ${data.method.toUpperCase()}</div>`;
+    data.topics.forEach(t => {
+      html += `
+        <div class="result-card">
+          <div class="rank">Topic #${t.topic_id}</div>
+          <div style="margin-top:4px;color:var(--text);">${t.top_terms.map(escapeHtml).join(', ')}</div>
+        </div>`;
+    });
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="error">Topic modeling failed: ${e.message}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

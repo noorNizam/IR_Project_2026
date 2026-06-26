@@ -1,0 +1,30 @@
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+.ipynb_checkpoints/
+
+# ── Virtual environments ──
+.venv/
+venv/
+env/
+.local/
+
+# ── Dataset (download from ir-datasets.com — see README) ──
+argsme_touche2022/
+
+# ── Reproducible models / index / embeddings / clusters ──
+data/
+
+# ── Reproducible evaluation outputs, charts, caches, generated reports ──
+reports/
+
+
+# ── OS noise ──
+.DS_Store
+Thumbs.db

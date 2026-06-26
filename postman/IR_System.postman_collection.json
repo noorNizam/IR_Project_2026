@@ -1,0 +1,774 @@
+{
+  "info": {
+    "name": "IR System - R7 SOA",
+    "description": "Postman collection for testing the IR System's 6 microservices (R7) + clustering/topic modeling (Extra Feature #15).\n\n## Architecture\n- **Gateway (:8000)** — client-facing API: `/health`, `/search`, `/boolean-search`, `/suggest`, `/cluster`, `/cluster-summary`, `/topics`\n- Preprocessing (:8001) — tokenization & text processing\n- Retrieval (:8002) — ranked, boolean & hybrid search + clustering & topic modeling\n- Refinement (:8003) — query refinement + refine-then-search\n- Evaluation (:8004) — metric computation\n- Indexing (:8005) — build/manage inverted index & embeddings\n\n## Gateway vs Direct Service requests\n- **Gateway** folder = endpoints a client (web/mobile app) would call\n- **Direct Service** folders = all endpoints on each service's own port for debugging/development\n\n## Setup\n1. Start services: `powershell -File scripts/run_services.ps1`\n2. Wait ~2 min for Retrieval & Refinement to load\n3. Set `base_url` collection variable (default: http://127.0.0.1:8000)\n4. Run requests — start with `GET /health` to verify all services are up\n\n## Search scorer options (`POST /search`)\n| scorer | Description |\n|---|---|\n| `bm25` | BM25 ranked retrieval |\n| `tfidf` | TF-IDF + cosine similarity |\n| `embedding` | Word2Vec embedding similarity |\n| `serial_hybrid` | BM25 → Embedding (two-stage) |\n| `parallel_hybrid` | BM25 + Embedding + TF-IDF (RRF fusion) |\n\nUse `refine: true` to apply query refinement before searching. Use `scorer_kwargs` to set BM25 params (`k1`, `b`). Use `hybrid_config` for hybrid model settings.\n\n## Clustering / Topics endpoints (`POST /cluster`, `GET /cluster/{id}`, `GET /cluster-summary`, `POST /topics`)\n- `/cluster` — run (or load cached) K-Means clustering. Params: `representation` (tfidf|embedding), `n_clusters`, `top_terms`, `rebuild`.\n- `/cluster/{id}` — return docs for a specific cluster. Query param: `top_k`.\n- `/cluster-summary` — lightweight listing: cluster_id, size, top_terms only.\n- `/topics` — LDA or NMF topic modeling. Params: `n_topics`, `method` (lda|nmf), `top_terms`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "refinement_url",
+      "value": "http://127.0.0.1:8003",
+      "type": "string"
+    },
+    {
+      "key": "retrieval_url",
+      "value": "http://127.0.0.1:8002",
+      "type": "string"
+    },
+    {
+      "key": "preprocessing_url",
+      "value": "http://127.0.0.1:8001",
+      "type": "string"
+    },
+    {
+      "key": "evaluation_url",
+      "value": "http://127.0.0.1:8004",
+      "type": "string"
+    },
+    {
+      "key": "indexing_url",
+      "value": "http://127.0.0.1:8005",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Gateway",
+      "item": [
+        {
+          "name": "Health Check — All Services",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Search — Ranked Retrieval",
+          "description": "Core search endpoint. Use `scorer` param to select model: bm25 | tfidf | embedding | serial_hybrid | parallel_hybrid. Set `refine: true` for query refinement + search. Use `scorer_kwargs` for BM25 params (k1, b). Use `hybrid_config` for hybrid model settings.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"climate change impact\",\n  \"top_k\": 5,\n  \"scorer\": \"bm25\",\n  \"scorer_kwargs\": {},\n  \"refine\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/search",
+              "host": ["{{base_url}}"],
+              "path": ["search"]
+            }
+          }
+        },
+        {
+          "name": "Boolean Search",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"privacy AND surveillance\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/boolean-search",
+              "host": ["{{base_url}}"],
+              "path": ["boolean-search"]
+            }
+          }
+        },
+        {
+          "name": "Suggest — Autocomplete",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/suggest?prefix=clim&top_n=5",
+              "host": ["{{base_url}}"],
+              "path": ["suggest"],
+              "query": [
+                { "key": "prefix", "value": "clim" },
+                { "key": "top_n", "value": "5" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cluster — K-Means (TF-IDF)",
+          "description": "Run or load cached K-Means clustering on the corpus using TF-IDF features.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"representation\": \"tfidf\",\n  \"n_clusters\": 10,\n  \"top_terms\": 10,\n  \"rebuild\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/cluster",
+              "host": ["{{base_url}}"],
+              "path": ["cluster"]
+            }
+          }
+        },
+        {
+          "name": "Cluster — K-Means (Embedding)",
+          "description": "Run K-Means clustering using document embeddings.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"representation\": \"embedding\",\n  \"n_clusters\": 10,\n  \"top_terms\": 10,\n  \"rebuild\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/cluster",
+              "host": ["{{base_url}}"],
+              "path": ["cluster"]
+            }
+          }
+        },
+        {
+          "name": "Cluster Detail — GET /cluster/0",
+          "description": "Return documents for cluster 0.",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/cluster/0?top_k=10",
+              "host": ["{{base_url}}"],
+              "path": ["cluster", "0"],
+              "query": [
+                { "key": "top_k", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cluster Summary — GET /cluster-summary",
+          "description": "Return lightweight cluster overview (no sample docs).",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/cluster-summary",
+              "host": ["{{base_url}}"],
+              "path": ["cluster-summary"]
+            }
+          }
+        },
+        {
+          "name": "Topics — LDA",
+          "description": "Run LDA topic modeling on the corpus.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"n_topics\": 10,\n  \"method\": \"lda\",\n  \"top_terms\": 10\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/topics",
+              "host": ["{{base_url}}"],
+              "path": ["topics"]
+            }
+          }
+        },
+        {
+          "name": "Topics — NMF",
+          "description": "Run NMF topic modeling on the corpus.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"n_topics\": 10,\n  \"method\": \"nmf\",\n  \"top_terms\": 10\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/topics",
+              "host": ["{{base_url}}"],
+              "path": ["topics"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct Service — Preprocessing (:8001)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{preprocessing_url}}/health",
+              "host": ["{{preprocessing_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Tokenize (bm25 pipeline)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Should governments invest in renewable energy?\",\n  \"pipeline\": \"bm25\"\n}"
+            },
+            "url": {
+              "raw": "{{preprocessing_url}}/tokenize",
+              "host": ["{{preprocessing_url}}"],
+              "path": ["tokenize"]
+            }
+          }
+        },
+        {
+          "name": "Process (minimal pipeline)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Universal basic income promotes economic equality.\",\n  \"pipeline\": \"minimal\"\n}"
+            },
+            "url": {
+              "raw": "{{preprocessing_url}}/process",
+              "host": ["{{preprocessing_url}}"],
+              "path": ["process"]
+            }
+          }
+        },
+        {
+          "name": "Process Batch (default pipeline)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texts\": [\n    \"Should there be a universal basic income?\",\n    \"Is nuclear power a viable energy source?\"\n  ],\n  \"pipeline\": \"default\"\n}"
+            },
+            "url": {
+              "raw": "{{preprocessing_url}}/process-batch",
+              "host": ["{{preprocessing_url}}"],
+              "path": ["process-batch"]
+            }
+          }
+        },
+        {
+          "name": "Tokenize (lemmatizing pipeline)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"The running dogs were quickly jumping over the lazy foxes.\",\n  \"pipeline\": \"lemmatizing\"\n}"
+            },
+            "url": {
+              "raw": "{{preprocessing_url}}/tokenize",
+              "host": ["{{preprocessing_url}}"],
+              "path": ["tokenize"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct Service — Retrieval (:8002)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{retrieval_url}}/health",
+              "host": ["{{retrieval_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Search — BM25",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"freedom of speech internet\",\n  \"top_k\": 10,\n  \"scorer\": \"bm25\",\n  \"scorer_kwargs\": {}\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["search"]
+            }
+          }
+        },
+        {
+          "name": "Search — TF-IDF",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"data privacy regulations\",\n  \"top_k\": 10,\n  \"scorer\": \"tfidf\",\n  \"scorer_kwargs\": {}\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["search"]
+            }
+          }
+        },
+        {
+          "name": "Search — BM25 with k1=1.5, b=0.3",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"vaccine mandate policy\",\n  \"top_k\": 10,\n  \"scorer\": \"bm25\",\n  \"scorer_kwargs\": {\n    \"k1\": 1.5,\n    \"b\": 0.3\n  }\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["search"]
+            }
+          }
+        },
+        {
+          "name": "Boolean Search — AND",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"climate AND energy\"\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/boolean-search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["boolean-search"]
+            }
+          }
+        },
+        {
+          "name": "Boolean Search — OR",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"privacy OR security\"\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/boolean-search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["boolean-search"]
+            }
+          }
+        },
+        {
+          "name": "Boolean Search — NOT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"artificial AND NOT intelligence\"\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/boolean-search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["boolean-search"]
+            }
+          }
+        },
+        {
+          "name": "Stats",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{retrieval_url}}/stats",
+              "host": ["{{retrieval_url}}"],
+              "path": ["stats"]
+            }
+          }
+        },
+        {
+          "name": "Search — Empty Query (should error 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"\",\n  \"top_k\": 10\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/search",
+              "host": ["{{retrieval_url}}"],
+              "path": ["search"]
+            }
+          }
+        },
+        {
+          "name": "Cluster — K-Means (TF-IDF)",
+          "description": "Run or load cached K-Means clustering using TF-IDF features.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"representation\": \"tfidf\",\n  \"n_clusters\": 10,\n  \"top_terms\": 10,\n  \"rebuild\": false\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/cluster",
+              "host": ["{{retrieval_url}}"],
+              "path": ["cluster"]
+            }
+          }
+        },
+        {
+          "name": "Cluster — K-Means (Embedding)",
+          "description": "Run K-Means clustering using document embeddings.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"representation\": \"embedding\",\n  \"n_clusters\": 10,\n  \"top_terms\": 10,\n  \"rebuild\": false\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/cluster",
+              "host": ["{{retrieval_url}}"],
+              "path": ["cluster"]
+            }
+          }
+        },
+        {
+          "name": "Cluster Detail — GET /cluster/0",
+          "description": "Return documents for cluster 0.",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{retrieval_url}}/cluster/0?top_k=10",
+              "host": ["{{retrieval_url}}"],
+              "path": ["cluster", "0"],
+              "query": [
+                { "key": "top_k", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cluster Summary — GET /cluster-summary",
+          "description": "Return lightweight cluster overview.",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{retrieval_url}}/cluster-summary",
+              "host": ["{{retrieval_url}}"],
+              "path": ["cluster-summary"]
+            }
+          }
+        },
+        {
+          "name": "Topics — LDA",
+          "description": "Run LDA topic modeling on the corpus.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"n_topics\": 10,\n  \"method\": \"lda\",\n  \"top_terms\": 10\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/topics",
+              "host": ["{{retrieval_url}}"],
+              "path": ["topics"]
+            }
+          }
+        },
+        {
+          "name": "Topics — NMF",
+          "description": "Run NMF topic modeling on the corpus.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"n_topics\": 10,\n  \"method\": \"nmf\",\n  \"top_terms\": 10\n}"
+            },
+            "url": {
+              "raw": "{{retrieval_url}}/topics",
+              "host": ["{{retrieval_url}}"],
+              "path": ["topics"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct Service — Refinement (:8003)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{refinement_url}}/health",
+              "host": ["{{refinement_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Refine — Misspelled Query",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"governmnt survelance on citzens\"\n}"
+            },
+            "url": {
+              "raw": "{{refinement_url}}/refine",
+              "host": ["{{refinement_url}}"],
+              "path": ["refine"]
+            }
+          }
+        },
+        {
+          "name": "Refine — Short Clean Query",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"education reform\"\n}"
+            },
+            "url": {
+              "raw": "{{refinement_url}}/refine",
+              "host": ["{{refinement_url}}"],
+              "path": ["refine"]
+            }
+          }
+        },
+        {
+          "name": "Refine and Search",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"gun violnce preventon\",\n  \"top_k\": 5,\n  \"scorer\": \"bm25\",\n  \"scorer_kwargs\": {}\n}"
+            },
+            "url": {
+              "raw": "{{refinement_url}}/refine-and-search",
+              "host": ["{{refinement_url}}"],
+              "path": ["refine-and-search"]
+            }
+          }
+        },
+        {
+          "name": "Suggest — POST",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prefix\": \"nucle\",\n  \"top_n\": 10\n}"
+            },
+            "url": {
+              "raw": "{{refinement_url}}/suggest",
+              "host": ["{{refinement_url}}"],
+              "path": ["suggest"]
+            }
+          }
+        },
+        {
+          "name": "Suggest — GET",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{refinement_url}}/suggest?prefix=immig&top_n=8",
+              "host": ["{{refinement_url}}"],
+              "path": ["suggest"],
+              "query": [
+                { "key": "prefix", "value": "immig" },
+                { "key": "top_n", "value": "8" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct Service — Evaluation (:8004)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{evaluation_url}}/health",
+              "host": ["{{evaluation_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Evaluate — Known Results",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+          "raw": "{\n  \"results\": {\n    \"1\": [[\"S123\", 0.95], [\"S456\", 0.85], [\"S789\", 0.75]],\n    \"2\": [[\"S234\", 0.90], [\"S567\", 0.80], [\"S678\", 0.70]],\n    \"3\": [[\"S345\", 0.88], [\"S678\", 0.78]]\n  },\n  \"ks\": [5, 10, 20]\n}"
+    },
+    "url": {
+      "raw": "{{evaluation_url}}/evaluate",
+      "host": ["{{evaluation_url}}"],
+      "path": ["evaluate"]
+    }
+  }
+},
+{
+  "name": "Compare — Two Runs",
+  "request": {
+    "method": "POST",
+    "header": [
+      { "key": "Content-Type", "value": "application/json" }
+    ],
+    "body": {
+      "mode": "raw",
+      "raw": "{\n  \"runs\": {\n    \"BM25\": {\n      \"1\": [[\"S123\", 0.95], [\"S456\", 0.85], [\"S789\", 0.75]],\n      \"2\": [[\"S234\", 0.90], [\"S567\", 0.80], [\"S678\", 0.70]]\n    },\n    \"BM25_refined\": {\n      \"1\": [[\"S123\", 0.97], [\"S456\", 0.88], [\"S789\", 0.80]],\n      \"2\": [[\"S234\", 0.92], [\"S567\", 0.82], [\"S678\", 0.73]]\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{evaluation_url}}/compare",
+              "host": ["{{evaluation_url}}"],
+              "path": ["compare"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct Service — Indexing (:8005)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{indexing_url}}/health",
+              "host": ["{{indexing_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Build Index — From Indexed Files",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"index_path\": \"data/index/inverted_index.irix\",\n  \"force_rebuild\": false\n}"
+            },
+            "url": {
+              "raw": "{{indexing_url}}/build",
+              "host": ["{{indexing_url}}"],
+              "path": ["build"]
+            }
+          }
+        },
+        {
+          "name": "Build Index — From Raw Documents",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"index_path\": \"data/index/inverted_index.irix\",\n  \"documents_dir\": \"data/documents\",\n  \"force_rebuild\": true\n}"
+            },
+            "url": {
+              "raw": "{{indexing_url}}/build",
+              "host": ["{{indexing_url}}"],
+              "path": ["build"]
+            }
+          }
+        },
+        {
+          "name": "Status",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{indexing_url}}/status",
+              "host": ["{{indexing_url}}"],
+              "path": ["status"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
