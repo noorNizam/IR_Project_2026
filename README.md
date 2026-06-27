@@ -63,7 +63,11 @@ python -m nltk.downloader punkt punkt_tab stopwords wordnet omw-1.4 averaged_per
 
 ### 2. Get the dataset
 
-The dataset is **not** committed (it is reproducible — see `.gitignore`). Place it under
+The dataset is **not** committed (it is downloadable — see `.gitignore`). 
+
+Download it from: https://drive.google.com/file/d/1HB6a2u7sIZvyQZ3-gL2F--QTuXG2P6lk/view?usp=sharing
+
+Then Place it under
 `argsme_touche2022/`:
 
 ```
